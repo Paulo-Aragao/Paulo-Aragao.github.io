@@ -12,75 +12,115 @@
   const canvas = document.getElementById('particles-canvas');
   if (canvas) {
     const ctx = canvas.getContext('2d');
-    let particles = [];
-    let animId;
+    const PX = 4;                 // one "pixel" of the 16-bit grid
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let clouds = [];
+    let sparks = [];
     let w, h;
+
+    // blocky cloud: rows of blocks, widest in the middle
+    const CLOUD_ROWS = [
+      [2, 4],
+      [1, 7],
+      [0, 9],
+      [0, 9]
+    ];
+
+    function snap(v) {
+      return Math.round(v / PX) * PX;
+    }
 
     function resize() {
       const hero = canvas.parentElement;
-      w = canvas.width = hero.offsetWidth;
-      h = canvas.height = hero.offsetHeight;
+      w = canvas.width = hero.clientWidth || window.innerWidth;
+      h = canvas.height = hero.clientHeight || window.innerHeight;
     }
 
-    function createParticles() {
-      particles = [];
-      const count = Math.min(Math.floor((w * h) / 12000), 100);
+    function seed() {
+      clouds = [];
+      const count = Math.max(3, Math.round(w / 320));
       for (let i = 0; i < count; i++) {
-        particles.push({
+        clouds.push({
+          x: Math.random() * w,
+          y: 40 + Math.random() * (h * 0.5),
+          scale: 2 + Math.round(Math.random() * 2),
+          speed: 0.12 + Math.random() * 0.22
+        });
+      }
+
+      sparks = [];
+      const sparkCount = Math.min(Math.floor((w * h) / 26000), 40);
+      for (let i = 0; i < sparkCount; i++) {
+        sparks.push({
           x: Math.random() * w,
           y: Math.random() * h,
-          r: Math.random() * 1.5 + 0.5,
-          dx: (Math.random() - 0.5) * 0.4,
-          dy: (Math.random() - 0.5) * 0.4,
-          opacity: Math.random() * 0.5 + 0.2
+          size: PX * (Math.random() < 0.5 ? 1 : 2),
+          speed: 0.2 + Math.random() * 0.5,
+          phase: Math.random() * 60
         });
       }
     }
 
-    function drawParticles() {
+    function drawCloud(c) {
+      const u = PX * c.scale;
+      ctx.fillStyle = '#ffffff';
+      CLOUD_ROWS.forEach((row, r) => {
+        const [from, to] = row;
+        ctx.fillRect(snap(c.x + from * u), snap(c.y + r * u), (to - from) * u, u);
+      });
+      // shaded underside
+      ctx.fillStyle = '#cfe3ff';
+      const last = CLOUD_ROWS[CLOUD_ROWS.length - 1];
+      ctx.fillRect(snap(c.x + last[0] * u), snap(c.y + CLOUD_ROWS.length * u - u), (last[1] - last[0]) * u, u);
+    }
+
+    let frame = 0;
+
+    function draw() {
       ctx.clearRect(0, 0, w, h);
-      for (const p of particles) {
-        p.x += p.dx;
-        p.y += p.dy;
-        if (p.x < 0) p.x = w;
-        if (p.x > w) p.x = 0;
-        if (p.y < 0) p.y = h;
-        if (p.y > h) p.y = 0;
 
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(0, 212, 255, ${p.opacity})`;
-        ctx.fill();
-      }
-
-      // draw connections
-      for (let i = 0; i < particles.length; i++) {
-        for (let j = i + 1; j < particles.length; j++) {
-          const dx = particles[i].x - particles[j].x;
-          const dy = particles[i].y - particles[j].y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < 120) {
-            ctx.beginPath();
-            ctx.moveTo(particles[i].x, particles[i].y);
-            ctx.lineTo(particles[j].x, particles[j].y);
-            ctx.strokeStyle = `rgba(0, 212, 255, ${0.08 * (1 - dist / 120)})`;
-            ctx.lineWidth = 0.5;
-            ctx.stroke();
-          }
+      for (const c of clouds) {
+        if (!reduced) {
+          c.x -= c.speed;
+          if (c.x < -PX * c.scale * 10) c.x = w + PX * c.scale * 4;
         }
+        drawCloud(c);
       }
 
-      animId = requestAnimationFrame(drawParticles);
+      // gold sparkle blocks rising, blinking on a 2-frame beat
+      for (const s of sparks) {
+        if (!reduced) {
+          s.y -= s.speed;
+          if (s.y < -s.size) s.y = h + s.size;
+        }
+        const on = Math.floor((frame + s.phase) / 20) % 2 === 0;
+        ctx.fillStyle = on ? 'rgba(251, 208, 0, .9)' : 'rgba(255, 255, 255, .7)';
+        ctx.fillRect(snap(s.x), snap(s.y), s.size, s.size);
+      }
+
+      frame++;
+      requestAnimationFrame(draw);
     }
 
     resize();
-    createParticles();
-    drawParticles();
+    seed();
+    draw();
 
     window.addEventListener('resize', () => {
       resize();
-      createParticles();
+      seed();
     });
+
+    // hero can be measured before fonts settle — re-measure when it changes size
+    if ('ResizeObserver' in window) {
+      new ResizeObserver(() => {
+        const hero = canvas.parentElement;
+        if (hero.clientWidth !== w || hero.clientHeight !== h) {
+          resize();
+          seed();
+        }
+      }).observe(canvas.parentElement);
+    }
   }
 
   /* ------------------------------------------
